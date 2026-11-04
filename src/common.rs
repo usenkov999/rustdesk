@@ -1163,6 +1163,11 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 // Because the url is always `https://api.rustdesk.com/version/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
+    // usenkov: never offer the official build (it lacks our server); updates come from us
+    clear_software_update_url();
+    if true {
+        return Ok(());
+    }
     let (request, url) =
         hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
     let proxy_conf = Config::get_socks();
@@ -1294,7 +1299,8 @@ fn get_api_server_(api: String, custom: String) -> String {
             return format!("http://{}", s);
         }
     }
-    "https://admin.rustdesk.com".to_owned()
+    // usenkov: own API / admin panel
+    "https://rd.usenkov.net".to_owned()
 }
 
 #[inline]
@@ -2595,7 +2601,8 @@ pub fn read_custom_client(config: &str) {
         log::error!("Failed to decode custom client config");
         return;
     };
-    const KEY: &str = "5Qbwsde3unUcJBtrx9ZkvUmwFNoExHzpryHuPUdqlWM=";
+    // usenkov: custom.txt is signed by our own key (env/rustdesk-sign.env)
+    const KEY: &str = "m2PEJNUSiCaY81dQ3dvjw8fPzt3v2RSxssbFTa5WWmI=";
     let Some(pk) = get_rs_pk(KEY) else {
         log::error!("Failed to parse public key of custom client");
         return;
