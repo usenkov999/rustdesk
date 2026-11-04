@@ -1323,7 +1323,7 @@ fn get_api_server_(api: String, custom: String) -> String {
         }
     }
     // usenkov: own API / admin panel
-    "https://rd.usenkov.net".to_owned()
+    "https://rdadm.usenkov.net".to_owned()
 }
 
 #[inline]
