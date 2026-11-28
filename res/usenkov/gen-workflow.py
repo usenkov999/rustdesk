@@ -55,6 +55,11 @@ android["steps"].append({
     "uses": next(step["uses"] for step in steps if step.get("name") == "Upload Artifacts"),
     "with": {"name": "android-${{ matrix.job.arch }}", "path": "signed-apk/*.apk", "if-no-files-found": "error"},
 })
+package_step = next(step for step in android["steps"] if step.get("name") == "Build rustdesk")
+package_step["run"] = (
+    'install -Dm644 res/usenkov/android-maven.init.gradle "$HOME/.gradle/init.d/central-mirror.gradle"\n'
+    + package_step["run"]
+)
 android_workflow = {
     "name": "usenkov: Android client",
     "on": {"workflow_dispatch": {}},

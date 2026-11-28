@@ -202,6 +202,7 @@ jobs:
       env:
         JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
       run: |
+        install -Dm644 res/usenkov/android-maven.init.gradle "$HOME/.gradle/init.d/central-mirror.gradle"
         export PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH
         # Increase Gradle JVM memory for CI builds
         sed -i "s/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g" ./flutter/android/gradle.properties
