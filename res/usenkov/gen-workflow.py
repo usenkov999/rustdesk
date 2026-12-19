@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Собирает .github/workflows/usenkov-build.yml из upstream flutter-build.yml.
 
-Оставляет только нужные платформы (Windows x64, macOS x64+arm64) и делает
+Оставляет только нужные платформы (Windows x64, macOS x64+arm64, Linux x64) и делает
 workflow запускаемым вручную. Запускать после каждого обновления от upstream:
     python3 res/usenkov/gen-workflow.py
 """
@@ -12,9 +12,10 @@ SRC = ROOT / ".github/workflows/flutter-build.yml"
 DST = ROOT / ".github/workflows/usenkov-build.yml"
 KEEP = ["validate-update-metadata-keys", "generate-bridge",
         "build-RustDeskTempTopMostWindow", "build-for-windows-flutter",
-        "build-for-macOS"]
+        "build-for-macOS", "build-rustdesk-linux"]
 WIN_TARGETS = {"x86_64-pc-windows-msvc"}
 TOPMOST_PLATFORMS = {"x64"}
+LINUX_ARCHS = {"x86_64"}
 
 class Dumper(yaml.SafeDumper):
     pass
@@ -34,8 +35,10 @@ m = jobs["build-for-windows-flutter"]["strategy"]["matrix"]
 m["job"] = [j for j in m["job"] if j["target"] in WIN_TARGETS]
 m = jobs["build-RustDeskTempTopMostWindow"]["strategy"]["matrix"]
 m["job"] = [j for j in m["job"] if j["platform"] in TOPMOST_PLATFORMS]
+m = jobs["build-rustdesk-linux"]["strategy"]["matrix"]
+m["job"] = [j for j in m["job"] if j["arch"] in LINUX_ARCHS]
 
-out = {"name": "usenkov: build Windows + macOS clients",
+out = {"name": "usenkov: build Windows + macOS + Linux clients",
        "on": {"workflow_dispatch": {"inputs": inputs}},
        "permissions": {"contents": "write", "actions": "read"},
        "env": src["env"], "jobs": jobs}

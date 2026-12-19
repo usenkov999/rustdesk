@@ -2498,7 +2498,47 @@ pub fn rustdesk_interval(i: Interval) -> ThrottledInterval {
     ThrottledInterval::new(i)
 }
 
+/// usenkov: unattended access for the admin panel (rdweb).
+/// Only the permanent password is accepted, without a click on the controlled side, and it can't be changed
+/// locally. The agent creates that password itself on first start and reports its hash to our API,
+/// see `ensure_agent_password` and `agent_password_hash`.
+fn load_usenkov_settings() {
+    let mut o = config::OVERWRITE_SETTINGS.write().unwrap();
+    o.insert("verification-method".to_owned(), "use-permanent-password".to_owned());
+    o.insert("approve-mode".to_owned(), "password".to_owned());
+    drop(o);
+    config::BUILTIN_SETTINGS
+        .write()
+        .unwrap()
+        .insert(keys::OPTION_DISABLE_CHANGE_PERMANENT_PASSWORD.to_owned(), "Y".to_owned());
+}
+
+/// usenkov: give the agent its own strong permanent password, if it has none yet.
+/// Runs in the server process (hbbs sync), before sysinfo is uploaded.
+pub fn ensure_agent_password() {
+    if Config::has_local_permanent_password() {
+        return;
+    }
+    let password = Config::get_auto_password(24);
+    // set_permanent_password refuses while changing is disabled; lift the flag for this one write.
+    let key = keys::OPTION_DISABLE_CHANGE_PERMANENT_PASSWORD;
+    let prev = config::BUILTIN_SETTINGS.write().unwrap().remove(key);
+    let ok = Config::set_permanent_password(&password);
+    if let Some(v) = prev {
+        config::BUILTIN_SETTINGS.write().unwrap().insert(key.to_owned(), v);
+    }
+    log::info!("usenkov: agent permanent password generated: {ok}");
+}
+
+/// usenkov: base64 of h1 = sha256(password + salt) of the local permanent password —
+/// the same value as `hash` of an address book peer, so the admin logs in without typing it.
+pub fn agent_password_hash() -> Option<String> {
+    let (storage, _salt) = Config::get_local_permanent_password_storage_and_salt();
+    config::decode_permanent_password_h1_from_storage(&storage).map(encode64)
+}
+
 pub fn load_custom_client() {
+    load_usenkov_settings();
     #[cfg(debug_assertions)]
     if let Ok(data) = std::fs::read_to_string("./custom.txt") {
         read_custom_client(data.trim());
