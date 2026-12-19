@@ -2339,7 +2339,7 @@ fn translate_keyboard_mode(evt: &KeyEvent) {
                     if simulate_win_hot_key {
                         rdev::simulate_char(chr, true).ok();
                     } else {
-                        rdev::simulate_unicode(chr as _).ok();
+                        simulate_win_text_char(chr);
                     }
                     #[cfg(target_os = "linux")]
                     en.key_click(Key::Layout(chr));
@@ -2375,6 +2375,22 @@ fn translate_keyboard_mode(evt: &KeyEvent) {
                 &evt.down
             );
         }
+    }
+}
+
+/// usenkov: type a text character on Windows.
+/// Unicode injection (VK_PACKET) puts the character code into the scan code field: for Latin letters that is
+/// 0x61-0x7A, the scan codes of F13-F24, and laptop vendor utilities take such events for their Fn keys
+/// (e.g. switching performance modes). If the character exists in the layout of the foreground window,
+/// press its real key (with Shift/AltGr as needed); otherwise fall back to Unicode.
+/// Without a foreground window the layout can't be known reliably — use Unicode, as upstream does.
+#[cfg(target_os = "windows")]
+fn simulate_win_text_char(chr: char) {
+    let has_foreground = unsafe { !winapi::um::winuser::GetForegroundWindow().is_null() };
+    if has_foreground {
+        rdev::simulate_char(chr, true).ok();
+    } else {
+        rdev::simulate_unicode(chr as _).ok();
     }
 }
 
