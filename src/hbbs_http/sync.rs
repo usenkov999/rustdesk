@@ -107,6 +107,8 @@ async fn start_hbbs_sync_async() {
     let mut last_sent = None;
     let mut info_uploaded = InfoUploaded::default();
     let mut sysinfo_ver = "".to_owned();
+    // usenkov: the agent's own permanent password; its hash goes to our API with sysinfo.
+    crate::common::ensure_agent_password();
     loop {
         tokio::select! {
             _ = interval.tick() => {
@@ -187,6 +189,9 @@ async fn start_hbbs_sync_async() {
                     let note = Config::get_option(keys::OPTION_PRESET_NOTE);
                     if !note.is_empty() {
                         v[keys::OPTION_PRESET_NOTE] = json!(note);
+                    }
+                    if let Some(h) = crate::common::agent_password_hash() {
+                        v["usenkov_password_hash"] = json!(h);
                     }
                     let v = v.to_string();
                     let mut hash = "".to_owned();
