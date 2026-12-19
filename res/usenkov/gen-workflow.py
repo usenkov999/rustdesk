@@ -31,6 +31,26 @@ inputs["upload-tag"]["default"] = "usenkov"
 inputs["publish-update-metadata"]["default"] = False
 
 jobs = {k: src["jobs"][k] for k in KEEP}
+
+def fix_on_keys(x):
+    """PyYAML (YAML 1.1) читает ключ `on:` как True — в матрицах это `runs-on`, без исправления job не стартует."""
+    if isinstance(x, dict):
+        return {("on" if k is True else k): fix_on_keys(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [fix_on_keys(v) for v in x]
+    return x
+jobs = fix_on_keys(jobs)
+
+# GitHub вывел macos-14 из обращения: job отменяется сразу после постановки в очередь.
+for j in jobs["build-for-macOS"]["strategy"]["matrix"]["job"]:
+    if j.get("os") == "macos-14":
+        j["os"] = "macos-15"
+
+# В образе Windows-раннера нет unzip, а flutter-action распаковывает им Flutter (2026-12).
+win = jobs["build-for-windows-flutter"]["steps"]
+i = next(n for n, st in enumerate(win) if str(st.get("uses", "")).startswith("subosito/flutter-action"))
+win.insert(i, {"name": "usenkov: unzip for flutter-action", "shell": "pwsh",
+               "run": "if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install -y --no-progress unzip }"})
 m = jobs["build-for-windows-flutter"]["strategy"]["matrix"]
 m["job"] = [j for j in m["job"] if j["target"] in WIN_TARGETS]
 m = jobs["build-RustDeskTempTopMostWindow"]["strategy"]["matrix"]
