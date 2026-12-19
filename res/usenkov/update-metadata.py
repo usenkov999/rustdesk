@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.request
 
 import nacl.signing
@@ -88,5 +89,13 @@ for asset in release["assets"]:
         api(asset["url"], method="DELETE")
 upload = release["upload_url"].split("{")[0]
 for name, data in (("rustdesk-update.json", metadata), ("rustdesk-update.json.sig", signature)):
-    api(f"{upload}?name={name}", data=data, method="POST", ctype="application/json")
+    try:
+        api(f"{upload}?name={name}", data=data, method="POST", ctype="application/json")
+    except urllib.error.HTTPError as e:
+        # 422 already_exists: GitHub иногда повторяет загрузку сам (так было на 1.5.5-u1) — сверяем, что лежит.
+        if e.code != 422:
+            raise
+        assets = api(f"https://api.github.com/repos/{repo}/releases/{release['id']}/assets")
+        if not any(a["name"] == name and a["size"] == len(data) for a in assets):
+            raise
     print(f"uploaded {name}")
