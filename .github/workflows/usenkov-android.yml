@@ -17,12 +17,16 @@ env:
   ANDROID_FLUTTER_VERSION: 3.24.5
   FLUTTER_WINDOWS_ARM_VERSION: 3.44.9
   FLUTTER_MACOS_ARM_VERSION: 3.44.9
+  FLUTTER_RISCV64_VERSION: 3.44.9
+  FLUTTER_RISCV64_SHA256: a9120fa4a01048bdef438ddc3a2d4b7389662ea98a95db86eeaf10382bc4efcb
+  FLUTTER_RISCV64_ENGINE: 5a2a6a42cce67f965cf540fcecf616faca624aa1
+  FLUTTER_RISCV64_ENGINE_SHA256: a305a700a3edc91511beae6d8e7f48b7bde43ae36dcfc43aadf302ea8b1b7b18
   FLUTTER_ELINUX_VERSION: 3.16.9
   VCPKG_BINARY_SOURCES: clear;x-gha,readwrite
   VCPKG_COMMIT_ID: 9e593bb18ea69cc5095e012465dcd675a822ed0d
   VCPKG_CMAKE_VERSION: 4.3.0
   ARMV7_VCPKG_COMMIT_ID: 6f29f12e82a8293156836ad81cc9bf5af41fe836
-  VERSION: 1.5.1
+  VERSION: 1.5.5
   NDK_VERSION: r28c
 jobs:
   generate-bridge:
@@ -58,6 +62,7 @@ jobs:
         docker-images: true
         swap-storage: false
     - name: Export GitHub Actions cache environment variables
+      if: ${{ !inputs.upload-artifact }}
       uses: actions/github-script@d7906e4ad0b1822421a7e6a35d5ca353c962f410
       with:
         script: |
@@ -99,7 +104,20 @@ jobs:
     - name: Checkout source code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
       with:
+        persist-credentials: false
         submodules: recursive
+    - name: Check JNI natives are in ffi.FFI
+      shell: bash
+      run: |
+        bad=0
+        grep -rnE --include='*.rs' 'fn Java_' src libs | grep -v 'fn Java_ffi_FFI_' && bad=1
+        grep -rl --include='*.kt' 'external fun' flutter/android \
+          | grep -vx 'flutter/android/app/src/main/kotlin/ffi.kt' && bad=1
+        grep -rn --include='*.rs' 'com/carriez' src libs && bad=1
+        if [ "$bad" = 1 ]; then
+          echo "::error::Declare Android natives in ffi.FFI, export them as Java_ffi_FFI_*, and do not look up app classes by name (see AGENTS.md)"
+          exit 1
+        fi
     - name: Install flutter
       uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
       with:
@@ -111,6 +129,9 @@ jobs:
         if [[ "3.24.5" == ${{env.ANDROID_FLUTTER_VERSION}} ]]; then
           git apply ${{ github.workspace }}/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff
         fi
+    - name: Get Flutter packages (lockfile enforced)
+      working-directory: flutter
+      run: flutter pub get --enforce-lockfile
     - uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
       id: setup-ndk
       with:
@@ -121,8 +142,16 @@ jobs:
       with:
         vcpkgDirectory: /opt/artifacts/vcpkg
         vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
-        doNotCache: false
+        doNotCache: ${{ inputs.upload-artifact }}
+    - name: Restore vcpkg binary cache
+      id: vcpkg-cache
+      if: ${{ !inputs.upload-artifact }}
+      uses: ./.github/actions/vcpkg-cache-restore
+      with:
+        name: ${{ matrix.job.target }}
     - name: Install vcpkg dependencies
+      env:
+        VCPKG_BINARY_SOURCES: ${{ steps.vcpkg-cache.outputs.binary-sources || 'clear' }}
       run: |
         case ${{ matrix.job.target }} in
           aarch64-linux-android)
@@ -149,6 +178,11 @@ jobs:
           exit 1
         fi
       shell: bash
+    - name: Save vcpkg binary cache
+      if: ${{ !inputs.upload-artifact && github.ref == 'refs/heads/master' }}
+      uses: ./.github/actions/vcpkg-cache-save
+      with:
+        name: ${{ matrix.job.target }}
     - name: Restore bridge files
       uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
       with:
@@ -159,10 +193,6 @@ jobs:
       with:
         toolchain: ${{ env.RUST_VERSION }}
         components: rustfmt
-    - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
-      with:
-        prefix-key: rustdesk-lib-cache-android
-        key: ${{ matrix.job.target }}
     - name: Build rustdesk lib
       env:
         ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}

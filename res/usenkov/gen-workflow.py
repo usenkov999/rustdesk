@@ -69,7 +69,7 @@ m["job"] = [j for j in m["job"] if j["arch"] in LINUX_ARCHS]
 # Подписанный список версий для автообновления агентов (res/usenkov/update-metadata.py).
 jobs["usenkov-update-metadata"] = {
     "needs": ["build-for-windows-flutter", "build-for-macOS"],
-    "if": "${{ always() && env.UPLOAD_ARTIFACT == 'true' }}",
+    "if": "${{ always() && inputs.upload-artifact }}",
     "runs-on": "ubuntu-22.04",
     "steps": [
         {"uses": "actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5", "with": {"sparse-checkout": "res/usenkov"}},
