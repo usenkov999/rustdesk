@@ -66,10 +66,27 @@ m["job"] = [j for j in m["job"] if j["platform"] in TOPMOST_PLATFORMS]
 m = jobs["build-rustdesk-linux"]["strategy"]["matrix"]
 m["job"] = [j for j in m["job"] if j["arch"] in LINUX_ARCHS]
 
+# Подписанный список версий для автообновления агентов (res/usenkov/update-metadata.py).
+jobs["usenkov-update-metadata"] = {
+    "needs": ["build-for-windows-flutter", "build-for-macOS"],
+    "if": "${{ always() && env.UPLOAD_ARTIFACT == 'true' }}",
+    "runs-on": "ubuntu-22.04",
+    "steps": [
+        {"uses": "actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5", "with": {"sparse-checkout": "res/usenkov"}},
+        {"name": "Sign and upload rustdesk-update.json",
+         "env": {"GH_TOKEN": "${{ secrets.GITHUB_TOKEN }}", "REPO": "${{ github.repository }}",
+                 "TAG": "${{ inputs.upload-tag }}", "SEED": "${{ secrets.USENKOV_UPDATE_SIGN_SEED }}"},
+         "run": "pip install -q pynacl\npython3 res/usenkov/update-metadata.py"},
+    ],
+}
+env = dict(src["env"])
+# Номер нашей сборки вшивается в агент (USENKOV_RELEASE в src/common.rs): тег релиза вида 1.5.5-u<N>.
+env["USENKOV_RELEASE"] = "${{ inputs.upload-tag }}"
+
 out = {"name": "usenkov: build Windows + macOS + Linux clients",
        "on": {"workflow_dispatch": {"inputs": inputs}},
        "permissions": {"contents": "write", "actions": "read"},
-       "env": src["env"], "jobs": jobs}
+       "env": env, "jobs": jobs}
 text = yaml.dump(out, Dumper=Dumper, sort_keys=False, width=200, allow_unicode=True)
 DST.write_text("# СГЕНЕРИРОВАНО res/usenkov/gen-workflow.py из flutter-build.yml — руками не править\n" + text)
 print("written", DST.relative_to(ROOT), len(text.splitlines()), "lines")

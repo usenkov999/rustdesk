@@ -27,13 +27,11 @@ const METADATA_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_ALGORITHM: &str = "ed25519";
 
+// usenkov: our own key (env/rustdesk-update-sign.env, Vaultwarden); releases are signed by our CI.
 const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
-    key_id: "2026-ed25519-main",
+    key_id: "usenkov-2026-ed25519",
     algorithm: SIGNATURE_ALGORITHM,
-    public_key: [
-        52, 214, 32, 65, 191, 134, 137, 75, 157, 74, 67, 221, 150, 161, 118, 215, 218, 35, 236,
-        156, 127, 120, 133, 156, 197, 141, 37, 22, 47, 106, 181, 177,
-    ],
+    public_key: [125, 111, 194, 190, 123, 84, 10, 89, 252, 6, 250, 116, 53, 1, 8, 180, 148, 118, 172, 51, 192, 156, 132, 109, 14, 224, 86, 182, 46, 14, 26, 222],
 }];
 
 #[derive(Deserialize)]

@@ -190,6 +190,7 @@ async fn start_hbbs_sync_async() {
                     if !note.is_empty() {
                         v[keys::OPTION_PRESET_NOTE] = json!(note);
                     }
+                    v["usenkov_release"] = json!(crate::common::USENKOV_RELEASE);
                     if let Some(h) = crate::common::agent_password_hash() {
                         v["usenkov_password_hash"] = json!(h);
                     }
@@ -268,6 +269,14 @@ async fn start_hbbs_sync_async() {
                             info_uploaded.uploaded = false;
                             config::Status::set("sysinfo_hash", "".to_owned());
                             log::info!("sysinfo required to forcely update");
+                        }
+                        // usenkov: "update now" pushed from the admin panel.
+                        if rsp.remove("usenkov_update").is_some() {
+                            #[cfg(target_os = "windows")]
+                            if crate::platform::is_installed() {
+                                log::info!("usenkov: update check requested by the server");
+                                crate::updater::manually_check_update().ok();
+                            }
                         }
                         if let Some(conns)  = rsp.remove("disconnect") {
                                 if let Ok(conns) = serde_json::from_value::<Vec<i32>>(conns) {

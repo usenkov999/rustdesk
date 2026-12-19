@@ -1106,8 +1106,9 @@ pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String>
     };
     let segments = segments.collect::<Vec<_>>();
     let release_id = match segments.as_slice() {
-        ["rustdesk", "rustdesk", "releases", "tag", release_id] => *release_id,
-        ["rustdesk", "rustdesk", "releases", "tag", release_id, ""] => *release_id,
+        // usenkov: our releases only
+        ["usenkov999", "rustdesk", "releases", "tag", release_id] => *release_id,
+        ["usenkov999", "rustdesk", "releases", "tag", release_id, ""] => *release_id,
         _ => bail!(
             "Update URL is not a RustDesk release tag URL: {}",
             update_url
@@ -1138,7 +1139,15 @@ pub(crate) fn url_has_explicit_port(raw_url: &str) -> bool {
 
 pub(crate) fn display_version_from_release_id(release_id: &str) -> ResultType<String> {
     let display_version = release_id.strip_prefix('v').unwrap_or(release_id);
-    let segments = display_version.split('.').collect::<Vec<_>>();
+    // usenkov: our releases are "<upstream version>-u<build>", e.g. 1.5.5-u3; the whole id is the display version.
+    let (base_version, build) = match display_version.split_once("-u") {
+        Some((v, b)) => (v, Some(b)),
+        None => (display_version, None),
+    };
+    if build.is_some_and(|b| b.is_empty() || !b.chars().all(|c| c.is_ascii_digit())) {
+        bail!("Release id has invalid build number: {}", release_id);
+    }
+    let segments = base_version.split('.').collect::<Vec<_>>();
     if segments.len() != 3
         || segments.iter().any(|segment| {
             segment.is_empty()
@@ -1148,7 +1157,7 @@ pub(crate) fn display_version_from_release_id(release_id: &str) -> ResultType<St
     {
         bail!("Release id is not a stable display version: {}", release_id);
     }
-    if get_version_number(display_version) <= 0 {
+    if get_version_number(base_version) <= 0 {
         bail!("Release id has invalid display version: {}", release_id);
     }
     Ok(display_version.to_owned())
@@ -1159,6 +1168,7 @@ fn clear_software_update_url() {
     *update_url = String::new();
 }
 
+#[allow(dead_code)]
 fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     let resp: hbb_common::VersionCheckResponse = serde_json::from_slice(&bytes)?;
     let response_url = resp.url;
@@ -1184,56 +1194,47 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 
 // No need to check `danger_accept_invalid_cert` for now.
 // Because the url is always `https://api.rustdesk.com/version/latest`.
+/// usenkov: release of this build, `<upstream version>-u<build>` (set by our CI); empty for local builds.
+pub const USENKOV_RELEASE: &str = match option_env!("USENKOV_RELEASE") {
+    Some(v) => v,
+    None => "",
+};
+
+/// usenkov: updates come only from our API (rdweb), never from rustdesk.com — the official build lacks our server.
+/// rdweb answers with the GitHub release page of a newer build of ours, or with an empty url.
+/// The release itself is then verified as upstream does: signed rustdesk-update.json + sha256 of the artifact.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
-    // usenkov: never offer the official build (it lacks our server); updates come from us
     clear_software_update_url();
-    if true {
+    let api = get_api_server(
+        Config::get_option("api-server"),
+        Config::get_option("custom-rendezvous-server"),
+    );
+    if api.is_empty() || is_public(&api) {
         return Ok(());
     }
-    let (request, url) =
-        hbb_common::version_check_request(hbb_common::VER_TYPE_RUSTDESK_CLIENT.to_string());
-    let proxy_conf = Config::get_socks();
-    let tls_url = get_url_for_tls(&url, &proxy_conf);
-    let tls_type = get_cached_tls_type(tls_url);
-    let is_tls_not_cached = tls_type.is_none();
-    let tls_type = tls_type.unwrap_or(TlsType::Rustls);
-    let client = create_http_client_async(tls_type, false);
-    let latest_release_response: ResultType<_> = match client.post(&url).json(&request).send().await
-    {
-        Ok(resp) => Ok((tls_type, resp)),
-        Err(err) => {
-            if is_tls_not_cached && err.is_request() {
-                let tls_type = TlsType::NativeTls;
-                let client = create_http_client_async(tls_type, false);
-                match client.post(&url).json(&request).send().await {
-                    Ok(resp) => Ok((tls_type, resp)),
-                    Err(err) => Err(err.into()),
-                }
-            } else {
-                Err(err.into())
-            }
-        }
-    };
-    let response_bytes = match latest_release_response {
-        Ok((used_tls_type, response)) => {
-            upsert_tls_cache(tls_url, used_tls_type, false);
-            let status = response.status();
-            if !status.is_success() {
-                Err(anyhow!(
-                    "Software update check failed with HTTP status: {status}"
-                ))
-            } else {
-                response.bytes().await.map_err(|err| err.into())
-            }
-        }
-        Err(err) => Err(err),
-    };
-    let result = response_bytes.and_then(process_software_update_check_response);
-    if result.is_err() {
-        clear_software_update_url();
+    let body = serde_json::json!({
+        "id": Config::get_id(),
+        "release": USENKOV_RELEASE,
+        "version": crate::VERSION,
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+    })
+    .to_string();
+    let resp = post_request(format!("{api}/api/usenkov/update"), body, "").await?;
+    let v: serde_json::Value = serde_json::from_str(&resp)?;
+    let url = v["url"].as_str().unwrap_or_default().to_owned();
+    if url.is_empty() {
+        return Ok(());
     }
-    result
+    let release_id = release_id_from_update_url(&url)?;
+    display_version_from_release_id(&release_id)?;
+    if release_id == USENKOV_RELEASE {
+        return Ok(());
+    }
+    log::info!("usenkov: update available: {release_id} (current: {USENKOV_RELEASE:?})");
+    *SOFTWARE_UPDATE_URL.lock().unwrap() = url;
+    Ok(())
 }
 
 #[inline]
@@ -2529,6 +2530,8 @@ fn load_usenkov_settings() {
     let mut o = config::OVERWRITE_SETTINGS.write().unwrap();
     o.insert("verification-method".to_owned(), "use-permanent-password".to_owned());
     o.insert("approve-mode".to_owned(), "password".to_owned());
+    // Agents update themselves from our releases (see do_check_software_update).
+    o.insert(keys::OPTION_ALLOW_AUTO_UPDATE.to_owned(), "Y".to_owned());
     drop(o);
     config::BUILTIN_SETTINGS
         .write()
