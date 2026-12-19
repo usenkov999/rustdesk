@@ -46,6 +46,14 @@ for j in jobs["build-for-macOS"]["strategy"]["matrix"]["job"]:
     if j.get("os") == "macos-14":
         j["os"] = "macos-15"
 
+# macos-15-intel: у Homebrew нет бутылок части зависимостей llvm (readline собирается из исходников и не качается,
+# 2026-12). llvm ставим, если получится; иначе сборка идёт на clang из Xcode.
+for st in jobs["build-for-macOS"]["steps"]:
+    if st.get("name") == "Install build runtime":
+        st["run"] = st["run"].replace(
+            "brew install llvm create-dmg",
+            "brew install create-dmg\nbrew install llvm || echo 'usenkov: brew llvm failed, using Xcode clang'")
+
 # В образе Windows-раннера нет unzip, а flutter-action распаковывает им Flutter (2026-12).
 win = jobs["build-for-windows-flutter"]["steps"]
 i = next(n for n, st in enumerate(win) if str(st.get("uses", "")).startswith("subosito/flutter-action"))
